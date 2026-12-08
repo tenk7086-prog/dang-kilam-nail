@@ -121,8 +121,26 @@ $('lookup-form').addEventListener('submit',async e=>{e.preventDefault();if(state
 $('confirm-cancel').addEventListener('click',async()=>{if(state.cancelBusy||!state.cancelTarget)return;const target=state.cancelTarget;const phone=state.lookupPhone;state.cancelBusy=true;showError('cancel-error','');$('confirm-cancel').disabled=true;$('keep-booking').disabled=true;$('confirm-cancel').textContent='Đang huỷ…';try{const result=await state.backend.mutate({action:'cancel',phone,date:vnDate(new Date(target.starts_at)),time:timeText(target.starts_at)});state.lookup=state.lookup.map(b=>b.id===target.id?result.booking:b);$('cancel-dialog').close();toast('Đã huỷ lịch và trả lại chỗ.');void refresh();}catch(err){showError('cancel-error',err.uncertain?'Chưa nhận được kết quả huỷ. Bạn có thể bấm xác nhận lại hoặc tra cứu lại; thao tác lặp không trả chỗ hai lần.':describe(err));}finally{state.cancelBusy=false;paintLookup();$('confirm-cancel').disabled=false;$('keep-booking').disabled=false;$('confirm-cancel').textContent='Xác nhận huỷ';}
 });
 function connect(){state.backend.connect(()=>{clearTimeout(eventTimer);eventTimer=setTimeout(()=>refresh(),150);},status=>{state.liveSocket=status==='SUBSCRIBED';$('sync-status').textContent=status==='preview'?'Lịch minh hoạ':state.liveSocket?'Cập nhật trực tiếp':'Đang kết nối lại';if(state.liveSocket){pollAttempt=0;clearTimeout(pollTimer);void refresh();}else fallback();});}
-function runClock(){clearTimeout(clockTimer);if(document.hidden)return;clockTimer=setTimeout(()=>{if(!nextDays().includes(state.day)){state.slot=null;void refresh();}else{paintSlots();summary();paintLookup();}runClock();},30000);}
-document.addEventListener('visibilitychange',()=>{clearTimeout(pollTimer);clearTimeout(clockTimer);clearTimeout(configTimer);if(document.hidden){state.liveSocket=false;state.backend?.disconnect();}else if(state.backend){void refresh();connect();runClock();scheduleConfig();}});
+function runClock(){
+ clearTimeout(clockTimer);
+ if(document.hidden)return;
+ const now=new Date();
+ const today=vnDate(now);
+ const midnight=new Date(`${today}T00:00:00+07:00`);
+ midnight.setUTCDate(midnight.getUTCDate()+1);
+ clockTimer=setTimeout(()=>{
+  const dayChanged=$('days').firstElementChild?.dataset.day!==vnDate();
+  if(dayChanged){
+   paintDays();
+   void refresh();
+  }
+  paintSlots();
+  summary();
+  paintLookup();
+  runClock();
+ },Math.min(30000,midnight-now));
+}
+document.addEventListener('visibilitychange',()=>{clearTimeout(pollTimer);clearTimeout(clockTimer);clearTimeout(configTimer);if(document.hidden){state.liveSocket=false;state.backend?.disconnect();}else if(state.backend){paintDays();void refresh();connect();runClock();scheduleConfig();}});
 window.addEventListener('online',()=>{pollAttempt=0;if(state.backend){void refresh();fallback();}});
 function scheduleConfig(){clearTimeout(configTimer);if(document.hidden||!state.backend?.live)return;configTimer=setTimeout(async()=>{if(state.liveSocket)await refresh();scheduleConfig();},300000*(.9+Math.random()*.2));}
 async function init(){paintDays();try{const res=await fetch('./site-config.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});if(!res.ok)throw new ApiError('configuration_invalid');const config=await res.json();state.backend=makeBackend(config);
