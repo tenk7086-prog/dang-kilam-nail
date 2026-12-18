@@ -1,9 +1,10 @@
-// Explicit owner-requested crop of phone screenshots, then WebP variants.
+// Explicit owner-requested crop of phone screenshots, then WebP and AVIF variants.
 // Usage: node tools/prepare-web-images.mjs PATH_TO_SCREENSHOTS
 // Inputs: mau-1.png/jpg/jpeg .. mau-4.png/jpg/jpeg (same order as gallery.js).
 import sharp from 'sharp';
 import {mkdir,readdir,readFile,writeFile,rename,rm} from 'node:fs/promises';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 const input=process.argv[2];
 if(!input)throw Error('Dùng: node tools/prepare-web-images.mjs THU_MUC_CHUA_4_ANH');
 const files=await readdir(input);
@@ -26,16 +27,23 @@ for(const spec of specs){
 const output=new URL('../web/public/images/',import.meta.url);
 const staging=new URL('../web/public/images-staging/',import.meta.url);
 await mkdir(staging,{recursive:true});
+const stagingPath = fileURLToPath(staging);
 const manifest=JSON.parse(await readFile(new URL('../web/src/gallery-images.json',import.meta.url),'utf8'));
 try{
  for(const spec of specs){
   const cropped=await sharp(spec.source).extract(spec.crop).toBuffer();
   manifest[spec.name]={width:spec.crop.width,height:spec.crop.height};
-  for(const width of [480,800,1200])await sharp(cropped).resize({width}).webp({quality:82,effort:5}).toFile(new URL(`${spec.name}-${width}.webp`,staging).pathname);
-  if(spec.name==='mau-1')await sharp(cropped).resize({width:1200,height:630,fit:'cover'}).jpeg({quality:86,mozjpeg:true}).toFile(new URL('og.jpg',staging).pathname);
+  for (const width of [480, 800, 1200]) {
+    const resized = sharp(cropped).resize({width});
+    await resized.webp({quality:82,effort:5}).toFile(path.join(stagingPath, `${spec.name}-${width}.webp`));
+    if (width <= 800) {
+      await resized.avif({quality:62,effort:6}).toFile(path.join(stagingPath, `${spec.name}-${width}.avif`));
+    }
+  }
+  if(spec.name==='mau-1')await sharp(cropped).resize({width:1200,height:630,fit:'cover'}).jpeg({quality:86,mozjpeg:true}).toFile(path.join(stagingPath, 'og.jpg'));
  }
  await mkdir(output,{recursive:true});
  for(const file of await readdir(staging))await rename(new URL(file,staging),new URL(file,output));
  await writeFile(new URL('../web/src/gallery-images.json',import.meta.url),JSON.stringify(manifest,null,2)+'\n');
- console.log(`Đã xuất ${specs.length*3} ảnh WebP${names.includes('mau-1')?', og.jpg':''} và cập nhật kích thước ảnh.`);
+ console.log(`Đã xuất ${specs.length*3} ảnh WebP, ${specs.length*2} ảnh AVIF${names.includes('mau-1')?', og.jpg':''} và cập nhật kích thước ảnh.`);
 }finally{await rm(staging,{recursive:true,force:true});}
